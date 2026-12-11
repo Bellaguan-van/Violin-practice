@@ -124,7 +124,7 @@ function render(){
     const old=seq;
     seq=tc.noteTimings.filter(e=>e.type==='event'&&e.midiPitches&&e.midiPitches.length).map((e,i)=>{
       const p=e.midiPitches.reduce((a,b)=>b.pitch>a.pitch?b:a);
-      return Object.assign({midi:p.pitch,sc:p.startChar,els:[].concat(...(e.elements||[])),cents:[],wrong:false,cls:''},old[i]&&old[i].sc===p.startChar?{cents:old[i].cents,wrong:old[i].wrong,cls:old[i].cls,dev:old[i].dev}:{});
+      return Object.assign({midi:p.pitch,sc:p.startChar,els:[].concat(...(e.elements||[])),cents:[],wrong:false,cls:''},old[i]&&old[i].sc===p.startChar?{cents:old[i].cents,wrong:old[i].wrong,cls:old[i].cls,dev:old[i].dev,hist:old[i].hist}:{});
     });
     seq.forEach((s,i)=>paint(i,s.cls));
   }catch(e){visual=null;seq=[];box.textContent='这份乐谱显示不出来，请回到练琴小助手里检查。'}
@@ -141,7 +141,7 @@ function setup(){
   seq=[];render();reset();fillRecent();
 }
 function reset(){
-  seq.forEach((s,i)=>{s.cents=[];s.wrong=false;s.dev=undefined;paint(i,'')});
+  seq.forEach((s,i)=>{s.cents=[];s.wrong=false;s.dev=undefined;s.hist=[];paint(i,'')});
   idx=0;sounded=false;done=false;active=null;
   if(seq.length){paint(0,'cur');showTarget()}
   if(running)setStatus('从头开始，拉第一个音吧');
@@ -202,60 +202,84 @@ function yin(b,sr){
   return sr/(tau+(Math.abs(sh)<1?sh:0));
 }
 
-/* ---------- following ---------- */
+/* ---------- following ----------
+   Rules (beginner-friendly):
+   - a pitch within ±70 cents of a written note counts as that note (red if beyond the tolerance chosen below);
+     a full semitone away (e.g. high 2 instead of low 2) counts as a wrong note.
+   - after a pause (bow lifted ≥ 0.7 s) the child may be redoing: replaying the current note re-tries it,
+     replaying one of the last 6 notes jumps back there. The last attempt decides the colour.
+   - a note that matches nothing only counts as wrong once it is held ~150 ms (not a slide between notes). */
+const PAUSE=700,TOL=0.7,BACK=6;
 function median(a){if(!a.length)return null;const s=[...a].sort((x,y)=>x-y);return s[s.length>>1]}
-function finalize(i){
-  const s=seq[i];if(!s)return;
-  if(s.wrong){paint(i,'wrong');return}
-  const c=median(s.cents.slice(Math.min(2,s.cents.length-1)));s.dev=c;
-  paint(i,c!=null&&Math.abs(c)>thr?'bad':'ok');
-}
+function near(i,m){const s=seq[i];return !!s&&Math.abs(m-s.midi)<=TOL}
+function judge(i){const s=seq[i];if(!s)return null;if(s.wrong)return 'wrong';const c=median(s.cents.slice(Math.min(2,Math.max(0,s.cents.length-1))));s.dev=c;return c!=null&&Math.abs(c)>thr?'bad':'ok'}
+function finalize(i){const s=seq[i];if(!s)return;const c=judge(i);(s.hist=s.hist||[]).push({c,dev:s.dev});paint(i,c)}
+function fresh(i){const s=seq[i];s.cents=[];s.wrong=false;s.dev=undefined}
 function advanceTo(j){idx=j;sounded=true;paint(idx,'cur');scrollTo(idx);showTarget();setStatus('第 '+(idx+1)+' / '+seq.length+' 个音')}
-let pendWrong=false,dispM=null;
-function onOnset(semi){
+let pendWrong=false,dispM=null,gapMs=0,lastVoiced=0;
+function retry(){ /* same note again after a pause */
+  finalize(idx);fresh(idx);paint(idx,'cur');setStatus('重拉第 '+(idx+1)+' 个音');
+}
+function goBack(j){
+  if(sounded)finalize(idx);else if(seq[idx].cls==='cur')paint(idx,seq[idx].wrong?'wrong':'');
+  fresh(j);advanceTo(j);setStatus('退回到第 '+(j+1)+' 个音重新跟');
+}
+function onOnset(m){
   pendWrong=false;
   if(done||idx>=seq.length)return;
-  const e=seq[idx].midi,n1=seq[idx+1],n2=seq[idx+2];
+  const pause=gapMs>=PAUSE,cur=seq[idx],n1=seq[idx+1];
   if(!sounded){
-    if(semi===e){advanceTo(idx);return}
-    if(n1&&semi===n1.midi&&n1.midi!==e){seq[idx].wrong=true;paint(idx,'wrong');advanceTo(idx+1);return}
+    if(near(idx,m)){if(cur.wrong){(cur.hist=cur.hist||[]).push({c:'wrong'});fresh(idx)}advanceTo(idx);return}
+    if(!pause&&near(idx+1,m)&&n1.midi!==cur.midi){cur.wrong=true;finalize(idx);advanceTo(idx+1);return}
+    if(pause)for(let k=1;k<=BACK&&idx-k>=0;k++)if(near(idx-k,m)){goBack(idx-k);return}
     pendWrong=true;return;
   }
-  if(n1&&semi===n1.midi){finalize(idx);advanceTo(idx+1);return}
-  if(semi===e)return;
-  if(n2&&semi===n2.midi){finalize(idx);seq[idx+1].wrong=true;paint(idx+1,'wrong');advanceTo(idx+2);return}
+  if(near(idx,m)&&pause){
+    /* same pitch after a pause: a redo if the current note went wrong, or if the next note is a different pitch */
+    const bad=judge(idx)!=='ok';
+    if(bad||!n1||!near(idx+1,m)){retry();return}
+  }
+  if(near(idx+1,m)){finalize(idx);advanceTo(idx+1);return}
+  if(near(idx,m))return;
+  if(!pause&&near(idx+2,m)){finalize(idx);seq[idx+1].wrong=true;finalize(idx+1);advanceTo(idx+2);return}
+  if(pause)for(let k=1;k<=BACK&&idx-k>=0;k++)if(near(idx-k,m)){goBack(idx-k);return}
   pendWrong=true;
 }
-/* a note that matches nothing only counts as wrong once it has been held ~150 ms (not a slide between notes) */
 function commitWrong(){
   pendWrong=false;if(done||idx>=seq.length)return;
   if(sounded){
     finalize(idx);
     if(!seq[idx+1]){finish();return}
-    idx++;sounded=false;
+    idx++;sounded=false;fresh(idx);
   }
   seq[idx].wrong=true;paint(idx,'wrong');scrollTo(idx);showTarget();
   setStatus('这个音应该拉 '+nm(seq[idx].midi)+'（'+where(seq[idx].midi)+'）');
 }
 function finish(){
   if(done)return;finalize(idx);done=true;
-  const c={ok:0,bad:0,wrong:0};seq.forEach(s=>{if(c[s.cls]!=null)c[s.cls]++});
-  setStatus('拉完了！'+seq.length+' 个音：准 '+c.ok+'，跑调 '+c.bad+'（红），拉错/漏拉 '+c.wrong+'（橙）。点有颜色的音可以看详情。');
+  const c={ok:0,bad:0,wrong:0};let fixed=0;
+  seq.forEach(s=>{if(c[s.cls]!=null)c[s.cls]++;if(s.cls==='ok'&&s.hist&&s.hist.some(h=>h.c!=='ok'))fixed++});
+  setStatus('拉完了！'+seq.length+' 个音：准 '+c.ok+(fixed?'（其中 '+fixed+' 个是重拉后改对的）':'')+'，跑调 '+c.bad+'（红），拉错/漏拉 '+c.wrong+'（橙）。点有颜色的音看详情。');
   stopMic(true);
+}
+function histText(s){
+  const h=(s.hist||[]).filter(x=>x.c);if(h.length<2)return '';
+  return '拉了 '+h.length+' 次：'+h.map((x,i)=>'第'+(i+1)+'次'+(x.c==='ok'?'准':x.c==='bad'?(x.dev>0?'偏高':'偏低')+Math.round(Math.abs(x.dev)):'拉错')).join('，')+'。';
 }
 function onTap(el){
   if(!el||el.el_type!=='note')return;
   const js=seq.map((s,i)=>s.sc===el.startChar?i:-1).filter(i=>i>=0);if(!js.length)return;
   const j=js.find(i=>i>=idx)??js[0],s=seq[j];
   if(done||!running){
-    if(s.cls==='bad')setStatus('这个音跑调了：'+(s.dev>0?'偏高 ':'偏低 ')+Math.round(Math.abs(s.dev))+' 音分。应该是 '+nm(s.midi)+'，'+where(s.midi)+'。');
-    else if(s.cls==='wrong')setStatus('这个音拉错或漏拉了，应该是 '+nm(s.midi)+'，'+where(s.midi)+'。');
-    else if(s.cls==='ok')setStatus('这个音很准（'+(s.dev==null?'':(s.dev>0?'+':'')+Math.round(s.dev)+' 音分，')+where(s.midi)+'）。');
+    const h=histText(s);
+    if(s.cls==='bad')setStatus(h+'跑调：'+(s.dev>0?'偏高 ':'偏低 ')+Math.round(Math.abs(s.dev))+' 音分。应该是 '+nm(s.midi)+'，'+where(s.midi)+'。');
+    else if(s.cls==='wrong')setStatus(h+'这个音拉错或漏拉了，应该是 '+nm(s.midi)+'，'+where(s.midi)+'。');
+    else if(s.cls==='ok')setStatus(h+'这个音准（'+(s.dev==null?'':(s.dev>0?'+':'')+Math.round(s.dev)+' 音分，')+where(s.midi)+'）。');
     else setStatus(nm(s.midi)+'：'+where(s.midi));
     if(done)return;
   }
   if(seq[idx]&&seq[idx].cls==='cur')paint(idx,'');
-  idx=j;sounded=false;seq[j].cents=[];seq[j].wrong=false;paint(j,'cur');showTarget();
+  idx=j;sounded=false;fresh(j);paint(j,'cur');showTarget();
   setStatus(running?'从这个音接着跟：'+nm(s.midi)+'（'+where(s.midi)+'）':'点“开始练习”，就从这个音开始跟');
 }
 
@@ -272,14 +296,15 @@ function tick(){
   const tgt=seq[idx]?seq[idx].midi:null,nxt=seq[idx+1]?seq[idx+1].midi:null;
   if(m!=null){
     for(const t of [tgt,nxt]){if(t!=null){const dd=Math.round(m)-t;if(dd===12||dd===-12){m-=dd;break}}}
-    unv=0;const semi=Math.round(m);
+    if(unv>=5)gapMs=now-lastVoiced;
+    lastVoiced=now;unv=0;const semi=Math.round(m);
     if(semi===lastSemi)stable++;else{stable=1;lastSemi=semi}
     if(active!==null){envPeak=Math.max(envPeak*0.996,r);if(r<envPeak*0.45){dipped=true;dipMin=Math.min(dipMin,r)}}
     if(stable>=3){
-      if(active===null||semi!==active){active=semi;envPeak=r;dipped=false;dipMin=1;onOnset(semi)}
-      else if(dipped&&r>dipMin*2.2){envPeak=r;dipped=false;dipMin=1;onOnset(semi)}
+      if(active===null||semi!==active){active=semi;envPeak=r;dipped=false;dipMin=1;onOnset(m);gapMs=0}
+      else if(dipped&&r>dipMin*2.2){envPeak=r;dipped=false;dipMin=1;onOnset(m);gapMs=0}
       if(pendWrong&&stable>=9)commitWrong();
-      const s=seq[idx];if(s&&sounded&&semi===s.midi)s.cents.push((m-s.midi)*100);
+      const s=seq[idx];if(s&&sounded&&Math.abs(m-s.midi)<=TOL)s.cents.push((m-s.midi)*100);
     }
     dispM=dispM==null||Math.abs(m-dispM)>0.5?m:dispM*0.7+m*0.3;
     showLive(dispM,seq[idx]?seq[idx].midi:null);
