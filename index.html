@@ -80,6 +80,7 @@ main{max-width:980px;margin:auto;padding:10px max(4vw,14px) 360px}
 .ctl button:not(#go){flex:0 0 auto;min-height:52px;padding:0 14px;font-size:16px}
 #listen{color:var(--now);border-color:var(--now)!important;font-weight:700}
 .opts{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px}
+#more{flex:none;min-height:34px;padding:0 10px;font-size:13px;border-radius:10px;margin-right:auto}
 #selInfo{font-size:13px;color:var(--mute);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .seg{flex:none;display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .seg button{border:0;border-radius:0;min-height:34px;padding:0 9px;background:none;font-size:13px}
@@ -87,6 +88,27 @@ main{max-width:980px;margin:auto;padding:10px max(4vw,14px) 360px}
 #status{margin:6px 0 0;font-size:14px;color:var(--mute);min-height:1.4em}
 @media(max-width:600px){.fbwrap{height:120px}.big{font-size:32px}.ctl button:not(#go){padding:0 11px}#go{flex-basis:120px}}
 </style>
+<style>
+.scard{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:rgb(20 14 10/.45);padding:20px}
+.scard[hidden]{display:none}
+.sin{width:min(360px,100%);background:var(--paper);border-radius:22px;padding:24px 22px 20px;text-align:center;box-shadow:0 24px 60px -20px rgb(0 0 0/.5)}
+.sw{margin:0;font-size:20px;font-weight:700}
+.sn{margin:6px 0 0;line-height:1;color:var(--wood)}.sn span{font-size:84px;font-weight:700;font-variant-numeric:tabular-nums}.sn small{font-size:20px;margin-left:4px}
+.ss{margin:6px 0 10px;font-size:30px;letter-spacing:6px;color:#e2a400}
+.sl{margin:4px 0 0;font-size:14px;color:var(--mute)}
+.sb{display:flex;gap:10px;margin-top:18px}.sb button{flex:1;min-height:50px;font-size:16px}
+#scAgain{background:var(--wood);color:var(--woodInk);border:0;font-weight:700}
+</style>
+<div class="scard" id="scoreCard" hidden role="dialog" aria-label="这次的得分">
+  <div class="sin">
+    <p class="sw" id="scWord"></p>
+    <p class="sn"><span id="scNum">0</span><small>分</small></p>
+    <p class="ss" id="scStars" aria-hidden="true"></p>
+    <p class="sl" id="scLine"></p>
+    <p class="sl" id="scCmp"></p>
+    <div class="sb"><button id="scAgain">再练一遍</button><button id="scClose">看看哪里错了</button></div>
+  </div>
+</div>
 <div class="ledge">
   <div class="in">
     <div class="fbwrap"><svg id="fb" aria-label="指板"></svg></div>
@@ -97,7 +119,7 @@ main{max-width:980px;margin:auto;padding:10px max(4vw,14px) 360px}
     <div class="ctl">
       <button id="go">开始练习</button><button id="listen">试听</button><button id="skip">跳过</button><button id="reset">从头</button>
     </div>
-    <div class="opts"><span id="selInfo">点谱子选小节，可以试听</span><div class="seg" id="thr" role="group" aria-label="判跑调的严格程度"><button data-t="15">严格</button><button data-t="25">标准</button><button data-t="35">宽松</button></div>
+    <div class="opts"><span id="selInfo">点谱子选小节，可以试听</span><button id="more" hidden>＋下一小节</button><div class="seg" id="thr" role="group" aria-label="判跑调的严格程度"><button data-t="15">严格</button><button data-t="25">标准</button><button data-t="35">宽松</button></div>
     </div>
     <p id="status" aria-live="polite">点“开始练习”，允许使用麦克风。</p>
   </div>
@@ -147,7 +169,7 @@ function field(k){const m=piece.abc.match(new RegExp('^'+k+':\\s*(.+)$','m'));re
 function render(){
   const box=$('score'),w=Math.min(box.clientWidth||340,940);
   try{
-    visual=ABCJS.renderAbc('score',piece.abc.replace(/^T:/gm,'%:'),{add_classes:true,foregroundColor:'currentColor',clickListener:onTap,staffwidth:Math.max(w-24,260),scale:w<520?1.05:1.15,paddingleft:0,paddingright:0,wrap:{minSpacing:1.6,maxSpacing:2.7,preferredMeasuresPerLine:w<520?2:4}})[0];
+    visual=ABCJS.renderAbc('score',piece.abc.replace(/^T:/gm,'%:'),{add_classes:true,foregroundColor:'currentColor',staffwidth:Math.max(w-24,260),scale:w<520?1.05:1.15,paddingleft:0,paddingright:0,wrap:{minSpacing:1.6,maxSpacing:2.7,preferredMeasuresPerLine:w<520?2:4}})[0];
     visual.setUpAudio({qpm:Math.round(visual.getBpm()||90)});
     const tc=new ABCJS.TimingCallbacks(visual,{qpm:Math.round(visual.getBpm()||90)});
     const old=seq;
@@ -158,7 +180,7 @@ function render(){
     });
     seq.forEach((s,i)=>paint(i,s.cls));
   }catch(e){visual=null;seq=[];box.textContent='这份乐谱显示不出来，请回到练琴小助手里检查。'}
-  drawSel();
+  buildBoxes();drawSel();
   const k=field('K').split(/\s/)[0]||'C';useFlats=/^(F|Bb|Eb|Ab|Db|Dm|Gm|Cm|Fm)$/.test(k);
 }
 function paint(i,c){const s=seq[i];if(!s)return;s.cls=c;s.els.forEach(el=>{el.classList.remove('cur','ok','bad','wrong','fix');if(c)el.classList.add(c)})}
@@ -281,47 +303,76 @@ function skip(){
   idx++;sounded=false;paint(idx,'cur');scrollTo(idx);showTarget();
   setStatus('跳过了。下一个：'+nm(seq[idx].midi)+'（'+where(seq[idx].midi)+'）');
 }
+/* ---------- score ----------
+   Per note: in tune on the first try = 100, minus a little for how far off it still was (25 cents = −10);
+   each failed try before getting it = −25 (never below 20); skipped or not played = 0. Run score = average. */
+function noteScore(x){
+  if(x.skipped||!x.hist||!x.hist.some(h=>h.c==='ok'))return 0;
+  const fails=x.hist.filter(h=>h.c!=='ok').length,dev=Math.abs(x.dev||0);
+  return Math.max(fails?20:0,Math.round(100-fails*25-dev*0.4));
+}
+function scoreKey(){return 'vp-score:'+keyOf(piece)+':'+(piece.num||'')}
 function finish(){
-  if(done)return;done=true;
-  let one=0,fixN=0,sk=0;const hard=[];
-  seq.forEach((s,i)=>{if(s.cls==='ok')one++;if(s.cls==='fix'){fixN++;hard.push([s.tries,i])}if(s.skipped){sk++;hard.push([99,i])}});
-  hard.sort((x,y)=>y[0]-x[0]);
-  setStatus('拉完了！'+seq.length+' 个音：一次就准 '+one+' 个，重拉后才准 '+fixN+' 个（紫色）'+(sk?'，跳过 '+sk+' 个（橙色）':'')+'。'+(hard.length?'最难的：'+hard.slice(0,3).map(([t,i])=>'第 '+(i+1)+' 个音 '+nm(seq[i].midi)+(t===99?'（跳过了）':'（拉了 '+t+' 次）')).join('，')+'。':'')+'点紫色的音看详情。');
-  stopMic(true);
+  if(done)return;done=true;stopMic(true);
+  let one=0,fixN=0,sk=0;
+  seq.forEach(x=>{if(x.cls==='ok')one++;else if(x.cls==='fix')fixN++;else sk++});
+  const sc=Math.round(seq.reduce((a,x)=>a+noteScore(x),0)/Math.max(1,seq.length));
+  let prev=null,hist=[];try{hist=JSON.parse(localStorage.getItem(scoreKey())||'[]');prev=hist.length?hist[hist.length-1].s:null}catch(e){}
+  hist.push({s:sc,t:Date.now()});try{localStorage.setItem(scoreKey(),JSON.stringify(hist.slice(-30)))}catch(e){}
+  const best=Math.max(...hist.map(h=>h.s));
+  $('scNum').textContent=sc;
+  $('scStars').textContent=sc>=90?'★★★':sc>=75?'★★☆':sc>=60?'★☆☆':'☆☆☆';
+  $('scWord').textContent=sc>=90?'太棒了！':sc>=75?'很不错！':sc>=60?'有进步，继续加油':'慢慢来，多练几遍';
+  $('scLine').textContent='一次就准 '+one+' 个 · 重拉后才准 '+fixN+' 个'+(sk?' · 跳过/没拉 '+sk+' 个':'');
+  $('scCmp').textContent=prev==null?'这是这首的第一次打分':(sc>prev?'比上次高 '+(sc-prev)+' 分':sc<prev?'比上次低 '+(prev-sc)+' 分':'和上次一样')+'（最高 '+best+' 分，共练 '+hist.length+' 次）';
+  $('scoreCard').hidden=false;
+  setStatus('这次 '+sc+' 分。点紫色或橙色的音，可以看她每次是怎么拉的。');
 }
 function histText(s){
   const h=s.hist||[];if(!h.length)return '';
   return '拉了 '+h.length+' 次：'+h.map((x,i)=>(x.c==='ok'?'准':x.c==='bad'?(x.dev>0?'偏高':'偏低')+Math.round(Math.abs(x.dev)):x.c==='skip'?'跳过':'拉错')).join(' → ')+'。';
 }
-let lastTap={sc:-1,t:0};
-function onTap(el){
-  if(!el||el.el_type!=='note')return;
-  const tnow=performance.now();if(el.startChar===lastTap.sc&&tnow-lastTap.t<500)return;lastTap={sc:el.startChar,t:tnow};
-  pickMeasure(el.startChar);
-  const js=seq.map((s,i)=>s.sc===el.startChar?i:-1).filter(i=>i>=0);if(!js.length)return;
-  const j=js.find(i=>i>=idx)??js[0],s=seq[j];
+/* ---------- tapping the score ----------
+   Our own hit-test on bar areas (not the nearest-note guess): a tap anywhere inside a bar selects exactly
+   that bar and moves the practice start to its first note; after a run it also shows that note's tries. */
+let mboxes=[];
+function buildBoxes(){
+  mboxes=[];const svg=document.querySelector('#score svg');if(!svg||!evAll.length)return;
+  const vb=svg.viewBox&&svg.viewBox.baseVal&&svg.viewBox.baseVal.width?svg.viewBox.baseVal.width:svg.getBBox().width;
+  const by=new Map();evAll.forEach(e=>{if(!by.has(e.measureNumber))by.set(e.measureNumber,[]);const l=by.get(e.measureNumber);if(!l.some(x=>x.startChar===e.startChar))l.push(e)});
+  const bars=[...by.entries()].map(([mn,l])=>({mn,line:l[0].line,top:l[0].top,height:l[0].height,x0:Math.min(...l.map(e=>e.left))-12,evs:l}));
+  bars.sort((a,b)=>a.line-b.line||a.x0-b.x0);
+  bars.forEach((b,i)=>{const n=bars[i+1];b.x1=n&&n.line===b.line?n.x0:vb;b.y0=b.top-28;b.y1=b.top+b.height+28;mboxes.push(b)});
+}
+function hitBox(ev){
+  const svg=document.querySelector('#score svg');if(!svg)return null;
+  const m=svg.getScreenCTM();if(!m)return null;
+  const pt=svg.createSVGPoint();pt.x=ev.clientX;pt.y=ev.clientY;const q=pt.matrixTransform(m.inverse());
+  let best=null,bd=1e9;
+  mboxes.forEach(b=>{const dy=q.y<b.y0?b.y0-q.y:q.y>b.y1?q.y-b.y1:0,dx=q.x<b.x0?b.x0-q.x:q.x>b.x1?q.x-b.x1:0,d=dx+dy*2;if(d<bd){bd=d;best=b}});
+  if(!best||bd>40)return null;
+  const near=best.evs.reduce((a,e)=>Math.abs(e.left+e.width/2-q.x)<Math.abs(a.left+a.width/2-q.x)?e:a,best.evs[0]);
+  return {box:best,ev:near};
+}
+$('score').addEventListener('click',e=>{
+  const h=hitBox(e);if(!h)return;
+  const mn=h.box.mn;
+  if(selA===mn&&selB===mn){selA=selB=null;drawSel();return}
+  selA=selB=mn;drawSel();
   if(done||!running){
-    setStatus((histText(s)||'')+'这个音是 '+nm(s.midi)+'，'+where(s.midi)+'。');
+    const x=seq.find(z=>z.sc===h.ev.startChar);
+    if(x)setStatus((histText(x)||'')+'这个音是 '+nm(x.midi)+'，'+where(x.midi)+'。');
     if(done)return;
   }
-  att=null;
-  if(seq[idx]&&seq[idx].cls==='cur')paint(idx,'');
-  idx=j;sounded=false;paint(j,'cur');scrollTo(j);showTarget();
-  setStatus(running?'从这个音开始：'+nm(s.midi)+'（'+where(s.midi)+'）':'点“开始练习”，就从这个音开始');
-}
-
-/* ---------- pick measures & listen ----------
-   Tap a note: its bar is selected. Tap a note in another bar: the selection stretches to it (up to 4 bars).
-   Tap inside the selection: back to just that bar. "试听" plays the selection (or the bar being practised). */
-function pickMeasure(sc){
-  const ev=evAll.find(e=>e.startChar===sc||(e.startCharArray||[]).includes(sc));if(!ev)return;
-  const m=ev.measureNumber;
-  if(selA==null||(m>=selA&&m<=selB)||Math.max(selB,m)-Math.min(selA,m)>3){selA=selB=m}else{selA=Math.min(selA,m);selB=Math.max(selB,m)}
-  drawSel();
-}
+  const first=seq.findIndex(x=>x.mn===mn);if(first<0)return;
+  att=null;if(seq[idx]&&seq[idx].cls==='cur')paint(idx,'');
+  idx=first;sounded=false;paint(first,'cur');showTarget();
+  if(running)setStatus('从第 '+(mn+1)+' 小节开始：'+nm(seq[first].midi)+'（'+where(seq[first].midi)+'）');
+});
+$('more').onclick=()=>{if(selA==null)return;const last=Math.max(...mboxes.map(b=>b.mn));if(selB<last&&selB-selA<3){selB++;drawSel()}};
 function drawSel(){
   document.querySelectorAll('#score .msel').forEach(r=>r.remove());
-  $('selInfo').textContent=selA==null?'点谱子选小节，可以试听':'已选第 '+(selA+1)+(selB>selA?'–'+(selB+1):'')+' 小节 · 点“试听”';
+  $('selInfo').textContent=selA==null?'点谱子选小节，可以试听':'已选第 '+(selA+1)+(selB>selA?'–'+(selB+1):'')+' 小节';$('more').hidden=selA==null||selB-selA>=3;
   if(selA==null)return;
   const svg=document.querySelector('#score svg');if(!svg)return;
   const by={};evAll.forEach(e=>{if(e.measureNumber<selA||e.measureNumber>selB)return;const k=e.measureNumber;if(by[k])return;by[k]=evAll.filter(x=>x.measureNumber===k)});
@@ -439,6 +490,8 @@ function stopMic(keep){
 }
 $('go').onclick=()=>{running?stopMic():startMic()};
 $('skip').onclick=skip;
+$('scClose').onclick=()=>{$('scoreCard').hidden=true};
+$('scAgain').onclick=()=>{$('scoreCard').hidden=true;reset();startMic()};
 $('reset').onclick=()=>{reset();if(!running)setStatus('已回到开头。点“开始练习”。');$('go').textContent=running?'暂停':'开始练习';scrollTo(0)};
 function paintThr(){[...$('thr').children].forEach(b=>b.setAttribute('aria-pressed',+b.dataset.t===thr));paintZone()}
 $('thr').onclick=e=>{const b=e.target.closest('button');if(!b)return;thr=+b.dataset.t;try{localStorage.setItem('vp-thr',thr)}catch(_){};paintThr();};
