@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>练琴小助手 · 跟练</title>
+<title>练琴小助手</title>
 <meta name="description" content="小提琴跟谱练习：手机听孩子拉琴，谱子跟着走，指板显示按弦位置，跑调的音标红。">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@500;700&display=swap" rel="stylesheet">
@@ -27,19 +27,17 @@ button:focus-visible,select:focus-visible{outline:3px solid var(--now);outline-o
 <style>
 .top{max-width:980px;margin:auto;padding:calc(14px + env(safe-area-inset-top)) max(4vw,14px) 6px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
 .top h1{margin:0;font-size:clamp(22px,5vw,30px);line-height:1.1;flex:1 1 auto}
-.sub{flex:1 1 100%;display:flex;gap:8px;overflow-x:auto;scrollbar-width:none}
-.sub[hidden]{display:none}
-.sub::before{content:"第几首：";flex:none;align-self:center;font-size:14px;color:var(--mute)}
-.sub button{flex:none;min-width:48px;font-weight:700;font-size:17px}
-.sub button[aria-pressed=true]{background:var(--wood);color:var(--woodInk);border-color:var(--wood)}
-.top select{min-height:44px;border:1px solid var(--line);border-radius:12px;background:var(--paper);padding:0 10px;max-width:100%;font-size:16px}
+.scan{flex:none;display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:999px;background:var(--wood);color:var(--woodInk);font-weight:700;font-size:15px;text-decoration:none}
+.pick{flex:1 1 100%;display:flex;align-items:center;gap:10px}
+.pick span{flex:none;font-size:15px;color:var(--mute)}
+.pick select{flex:1;min-height:48px;border:1px solid var(--line);border-radius:12px;background:var(--paper);padding:0 12px;font-size:17px;font-weight:700}
 .legend{max-width:980px;margin:auto;padding:0 max(4vw,14px);display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mute)}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
 </style>
 <header class="top">
   <h1 id="ttl">跟练</h1>
-  <select id="recent" aria-label="换一首曲子"></select>
-  <div class="sub" id="sub" role="toolbar" aria-label="选择第几首练习曲" hidden></div>
+  <a class="scan" id="scanLink" href="https://claude.ai/artifact/62qz12wwRhy6B1khGc2GCR">拍照识谱</a>
+  <label class="pick"><span>练哪首</span><select id="pick"></select></label>
 </header>
 <div class="legend"><span><i style="background:var(--now)"></i>正在拉</span><span><i style="background:var(--ok)"></i>一次就准</span><span><i style="background:var(--fix)"></i>重拉后才准</span><span><i style="background:var(--bad)"></i>跑调</span><span><i style="background:var(--wrong)"></i>拉错音</span></div>
 
@@ -130,38 +128,62 @@ main{max-width:980px;margin:auto;padding:10px max(4vw,14px) 360px}
 {
 const $=id=>document.getElementById(id);
 const DEMO={title:'小星星（示例）',abc:'X:1\nT:小星星\nM:4/4\nL:1/4\nQ:1/4=80\nK:A\nA A e e|f f e2|d d c c|B B A2|\ne e d d|c c B2|e e d d|c c B2|\nA A e e|f f e2|d d c c|B B A2|]'};
-const RK='vp-recent-v1';
 const OPEN={G:55,D:62,A:69,E:76},STR=['E','A','D','G'],FING={0:'空弦',1:'低1指',2:'1指',3:'低2指',4:'高2指',5:'3指',6:'高3指',7:'4指',8:'4指伸'};
 const SH=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'],FL=['C','D♭','D','E♭','E','F','G♭','G','A♭','A','B♭','B'];
 let evAll=[],meterW=1,selA=null,selB=null,piece=DEMO,visual=null,seq=[],idx=0,sounded=false,done=false,thr=25,useFlats=false;
 let ac=null,an=null,stream=null,buf=null,running=false,raf=0,wake=null;
 let gate=0.01,calibUntil=0,amb=[],lastSemi=null,stable=0,active=null,unv=0,envPeak=0,dipped=false,dipMin=1,live=[];
 
-/* ---------- piece loading ---------- */
+/* ---------- library ----------
+   Pieces arrive from the scan page in the link (#p=…) and are kept on this phone.
+   Anything not scanned or practised in the last 7 days drops out of the list. */
+const LK='vp-lib-v2',WEEK=7*864e5,SCAN='https://claude.ai/artifact/62qz12wwRhy6B1khGc2GCR';
 function b64dec(s){s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';const b=atob(s);return new TextDecoder().decode(Uint8Array.from(b,c=>c.charCodeAt(0)))}
+const txt=(v,n)=>String(v==null?'':v).slice(0,n||60);
+function libLoad(){
+  let l=[];try{l=JSON.parse(localStorage.getItem(LK)||'[]');if(!Array.isArray(l))l=[]}catch(e){}
+  if(!l.length){ /* carry over pieces opened with the earlier version */
+    try{(JSON.parse(localStorage.getItem('vp-recent-v1')||'[]')||[]).forEach((p,k)=>{
+      if(p.group)p.group.forEach((x,i)=>l.push({id:'old'+k+'-'+i,gid:'old'+k,gt:p.gt,num:x.num,title:x.title,abc:x.abc,ord:i,at:Date.now()}));
+      else if(p.abc)l.push({id:'old'+k,title:p.title,abc:p.abc,at:Date.now()});
+    })}catch(e){}
+  }
+  const cut=Date.now()-WEEK;return l.filter(x=>x&&typeof x.abc==='string'&&x.at>cut);
+}
+function libSave(l){try{localStorage.setItem(LK,JSON.stringify(l))}catch(e){}}
+function touch(id){const l=libLoad(),x=l.find(y=>y.id===id);if(x){x.at=Date.now();libSave(l)}try{localStorage.setItem('vp-last',id)}catch(e){}}
 function fromHash(){
   const m=location.hash.match(/p=([A-Za-z0-9_-]+)/);if(!m)return null;
   try{
-    const j=JSON.parse(b64dec(m[1]));
-    if(j&&Array.isArray(j.g)&&j.g.length){
-      const group=j.g.filter(x=>x&&typeof x.a==='string').map(x=>({num:String(x.n||'').slice(0,8),title:String(x.t||'').slice(0,60),abc:x.a}));
-      const gi=Math.max(0,Math.min(group.length-1,+j.i||0)),gt=String(j.gt||'一页练习曲').slice(0,40);
-      return Object.assign({},group[gi],{gt,group,gi,key:'g:'+gt+':'+group[0].abc.length});
-    }
-    if(j&&typeof j.a==='string')return{title:String(j.t||'未命名曲目').slice(0,60),abc:j.a,key:j.a};
-  }catch(e){}return null;
+    const j=JSON.parse(b64dec(m[1])),now=Date.now();let items=[];
+    if(Array.isArray(j.items))items=j.items.filter(x=>x&&typeof x.a==='string').map((x,i)=>({id:txt(x.id,40)||'h'+now+i,gid:txt(x.gid,40),gt:txt(x.gt,40),num:txt(x.n,8),title:txt(x.t)||'未命名曲目',abc:x.a,ord:+x.ord||i,at:now}));
+    else if(Array.isArray(j.g)){const gid='h'+now;items=j.g.map((x,i)=>({id:gid+'-'+i,gid,gt:txt(j.gt,40),num:txt(x.n,8),title:txt(x.t),abc:x.a,ord:i,at:now}))}
+    else if(typeof j.a==='string')items=[{id:'h'+now,title:txt(j.t)||'未命名曲目',abc:j.a,at:now}];
+    if(!items.length)return null;
+    const l=libLoad().filter(x=>!items.some(y=>y.id===x.id));libSave(items.concat(l));
+    const sel=items.find(x=>x.id===j.sel)||items[Math.max(0,Math.min(items.length-1,+j.i||0))];
+    return sel.id;
+  }catch(e){return null}
 }
-function keyOf(p){return p.key||p.abc}
-function setHash(p){try{const b=new TextEncoder().encode(JSON.stringify({t:p.title,a:p.abc,gt:p.gt,g:p.group.map(x=>({n:x.num,t:x.title,a:x.abc})),i:p.gi}));let bin='';b.forEach(c=>bin+=String.fromCharCode(c));history.replaceState(null,'','#p='+btoa(bin).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''))}catch(e){}}
-function recentLoad(){try{const r=JSON.parse(localStorage.getItem(RK)||'[]');return Array.isArray(r)?r:[]}catch(e){return[]}}
-function recentSave(list){try{localStorage.setItem(RK,JSON.stringify(list.slice(0,20)))}catch(e){}}
-function fillRecent(){
-  const list=recentLoad(),sel=$('recent');sel.textContent='';
-  [DEMO,...list].forEach((p,i)=>{const o=document.createElement('option');o.value=i;o.textContent=p.group?p.gt+'（'+p.group.length+' 首）':p.title;if(keyOf(p)===keyOf(piece))o.selected=true;sel.appendChild(o)});
-  sel.onchange=()=>{const p=[DEMO,...recentLoad()][+sel.value];if(p){stopMic();piece=p;setup()}};
-  const sub=$('sub');sub.textContent='';sub.hidden=!piece.group;
-  if(piece.group)piece.group.forEach((x,i)=>{const b=document.createElement('button');b.textContent=x.num||String(i+1);b.title=x.title;b.setAttribute('aria-pressed',i===piece.gi);
-    b.onclick=()=>{if(i===piece.gi)return;stopMic();piece=Object.assign({},piece,x,{gi:i});remember(piece);setHash(piece);setup()};sub.appendChild(b)});
+function keyOf(p){return p.id||p.abc}
+function fillList(){
+  const l=libLoad(),sel=$('pick');sel.textContent='';
+  const add=(parent,x,label)=>{const o=document.createElement('option');o.value=x.id||'demo';o.textContent=label;if((x.id||'demo')===(piece.id||'demo'))o.selected=true;parent.appendChild(o)};
+  const groups=new Map(),singles=[];
+  l.forEach(x=>{if(x.gid){if(!groups.has(x.gid))groups.set(x.gid,[]);groups.get(x.gid).push(x)}else singles.push(x)});
+  const blocks=[...groups.values()].map(g=>({at:Math.max(...g.map(x=>x.at)),g})).concat(singles.map(x=>({at:x.at,x}))).sort((a,b)=>b.at-a.at);
+  blocks.forEach(b=>{
+    if(b.x){add(sel,b.x,b.x.title);return}
+    const og=document.createElement('optgroup');og.label=b.g[0].gt||'一页练习曲';
+    b.g.sort((p,q)=>p.ord-q.ord).forEach(x=>add(og,x,(x.num?'第 '+x.num+' 首':x.title)+(x.title&&x.num&&x.title.includes('·')?' · '+x.title.split('·').slice(1).join('·').trim():'')));
+    sel.appendChild(og);
+  });
+  const og=document.createElement('optgroup');og.label='示例';add(og,DEMO,DEMO.title);sel.appendChild(og);
+  sel.onchange=()=>{open(sel.value)};
+}
+function open(id){
+  const x=id==='demo'?DEMO:libLoad().find(y=>y.id===id);if(!x)return;
+  stopMic();stopListen&&stopListen();piece=x;if(x.id)touch(x.id);setup();
 }
 
 /* ---------- score ---------- */
@@ -190,8 +212,8 @@ function scrollTo(i){
   if(r.bottom>lim||r.top<10)scrollBy({top:r.top-Math.max(20,(lim-r.height)/3),behavior:'smooth'});
 }
 function setup(){
-  $('ttl').textContent=piece.group?piece.gt+' · '+(piece.num||''):piece.title;document.title=$('ttl').textContent+' · 跟练';
-  stopListen();selA=selB=null;seq=[];render();reset();fillRecent();
+  $('ttl').textContent=piece.gid?(piece.gt||'练习曲')+' · 第 '+(piece.num||'?')+' 首':piece.title;document.title=$('ttl').textContent+' · 练琴小助手';
+  stopListen();selA=selB=null;seq=[];render();reset();fillList();
 }
 function reset(){
   seq.forEach((s,i)=>{s.cents=[];s.wrong=false;s.dev=undefined;s.hist=[];s.tries=0;s.skipped=false;paint(i,'')});att=null;
@@ -311,7 +333,7 @@ function noteScore(x){
   const fails=x.hist.filter(h=>h.c!=='ok').length,dev=Math.abs(x.dev||0);
   return Math.max(fails?20:0,Math.round(100-fails*25-dev*0.4));
 }
-function scoreKey(){return 'vp-score:'+keyOf(piece)+':'+(piece.num||'')}
+function scoreKey(){return 'vp-score:'+(piece.id||'demo')}
 function finish(){
   if(done)return;done=true;stopMic(true);
   let one=0,fixN=0,sk=0;
@@ -412,7 +434,7 @@ async function listen(){
   if(!lisOut){lisOut=ac.createGain();lisOut.gain.value=0.9;lisOut.connect(ac.destination)}
   try{await loadSamples()}catch(e){setStatus('小提琴音色加载失败，请检查网络后再试');return}
   let a=selA,b=selB;
-  if(a==null){const cur=seq[idx];a=b=cur&&cur.mn!=null?cur.mn:0}
+  if(a==null){a=0;b=1e9}
   const i0=evAll.findIndex(e=>e.measureNumber===a);if(i0<0)return;
   const list=[];for(let i=i0;i<evAll.length&&evAll[i].measureNumber>=a&&evAll[i].measureNumber<=b;i++)list.push(evAll[i]);
   const mpw=(list[0].millisecondsPerMeasure||2000)/meterW,t0=list[0].milliseconds,start=ac.currentTime+0.15;
@@ -426,7 +448,7 @@ async function listen(){
   endMs=Math.max(endMs,(list[list.length-1].milliseconds-t0)+400);
   lisTimers.push(setTimeout(()=>{stopListen();setStatus('听完了。可以再听一遍，或者点“'+$('go').textContent+'”让她拉。')},endMs+400));
   listening=true;$('listen').textContent='停止';
-  setStatus('正在播放第 '+(a+1)+(b>a?'–'+(b+1):'')+' 小节'+(selA==null?'（她正在练的这一小节）':''));
+  setStatus(selA==null?'正在播放整首曲子（想听某几小节，先点谱子选小节）':'正在播放第 '+(a+1)+(b>a?'–'+(b+1):'')+' 小节');
 }
 $('listen').onclick=listen;
 
@@ -499,12 +521,14 @@ try{const t=+localStorage.getItem('vp-thr');if(t)thr=t}catch(e){}
 paintThr();
 
 /* ---------- start ---------- */
-function remember(p){if(p===DEMO)return;const list=recentLoad().filter(x=>keyOf(x)!==keyOf(p));list.unshift(p);recentSave(list)}
-const h=fromHash();
-if(h){piece=h;remember(h)}
-else{const l=recentLoad();if(l[0])piece=l[0]}
-drawBoard();setup();
-addEventListener('hashchange',()=>{const p=fromHash();if(p){stopMic();piece=p;remember(p);setup()}});
+function boot(){
+  let id=fromHash();if(id)history.replaceState(null,'',location.pathname);
+  if(!id){try{id=localStorage.getItem('vp-last')}catch(e){}}
+  const l=libLoad(),x=(id&&l.find(y=>y.id===id))||l.sort((a,b)=>b.at-a.at)[0];
+  piece=x||DEMO;if(x)touch(x.id);
+}
+boot();drawBoard();setup();
+addEventListener('hashchange',()=>{const id=fromHash();if(id){history.replaceState(null,'',location.pathname);open(id)}});
 }
 </script>
 </body>
