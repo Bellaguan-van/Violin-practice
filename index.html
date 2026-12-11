@@ -13,7 +13,7 @@
    PICTURE: the live fingerboard with the target ring and the dot that follows her finger.
    COLOUR and TYPE: white paper, violin-varnish brown, blue for "now", green ok, red out of tune, orange wrong; Noto Sans SC.
    LAYOUT: score scrolls; a fixed ledge holds fingerboard, note readout, needle and controls. */
-:root{color-scheme:light dark;--bg:light-dark(#f3ede6,#14110f);--paper:light-dark(#fff,#1e1916);--ink:light-dark(#1d1712,#efe8e1);--mute:light-dark(#6f6258,#b0a398);--wood:light-dark(#8a3c17,#e0915a);--woodInk:light-dark(#fff,#1a110b);--line:light-dark(#e3d9cf,#342b25);--soft:light-dark(#f7f2ec,#26201c);--now:light-dark(#1764d8,#6aa7ff);--ok:light-dark(#1d8a4b,#4fd08a);--bad:light-dark(#e0301e,#ff6a4d);--wrong:light-dark(#e08a00,#ffb347);--neck:light-dark(#2b211b,#0d0a08)}
+:root{color-scheme:light dark;--bg:light-dark(#f3ede6,#14110f);--paper:light-dark(#fff,#1e1916);--ink:light-dark(#1d1712,#efe8e1);--mute:light-dark(#6f6258,#b0a398);--wood:light-dark(#8a3c17,#e0915a);--woodInk:light-dark(#fff,#1a110b);--line:light-dark(#e3d9cf,#342b25);--soft:light-dark(#f7f2ec,#26201c);--now:light-dark(#1764d8,#6aa7ff);--ok:light-dark(#1d8a4b,#4fd08a);--bad:light-dark(#e0301e,#ff6a4d);--wrong:light-dark(#e08a00,#ffb347);--neck:light-dark(#2b211b,#0d0a08);--fix:light-dark(#7b4fd0,#b49aff)}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans SC",-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;overflow-x:clip}
 button,select{font:inherit;color:inherit}
@@ -35,7 +35,7 @@ button:focus-visible,select:focus-visible{outline:3px solid var(--now);outline-o
   <h1 id="ttl">跟练</h1>
   <select id="recent" aria-label="换一首曲子"></select>
 </header>
-<div class="legend"><span><i style="background:var(--now)"></i>正在拉</span><span><i style="background:var(--ok)"></i>准</span><span><i style="background:var(--bad)"></i>跑调</span><span><i style="background:var(--wrong)"></i>拉错 / 漏拉</span></div>
+<div class="legend"><span><i style="background:var(--now)"></i>正在拉</span><span><i style="background:var(--ok)"></i>一次就准</span><span><i style="background:var(--fix)"></i>重拉后才准</span><span><i style="background:var(--bad)"></i>跑调</span><span><i style="background:var(--wrong)"></i>拉错音</span></div>
 
 <style>
 main{max-width:980px;margin:auto;padding:10px max(4vw,14px) 360px}
@@ -46,11 +46,12 @@ main{max-width:980px;margin:auto;padding:10px max(4vw,14px) 360px}
 #score .ok,#score .ok *{fill:var(--ok)!important;stroke:var(--ok)}
 #score .bad,#score .bad *{fill:var(--bad)!important;stroke:var(--bad)}
 #score .wrong,#score .wrong *{fill:var(--wrong)!important;stroke:var(--wrong)}
+#score .fix,#score .fix *{fill:var(--fix)!important;stroke:var(--fix)}
 .tip{font-size:14px;color:var(--mute);margin:10px 0 0}
 </style>
 <main>
   <section class="card"><div id="score" aria-label="乐谱"></div>
-  <p class="tip">把手机放在谱架上、离琴一臂远。跟丢了就点谱上的音，从那里接着跟。</p></section>
+  <p class="tip">每个音要拉准，谱子才往下走；跑调（红）或拉错（橙）就停在这个音，重拉到准为止。想跳到别处，点谱上的音。</p></section>
 </main>
 
 <style>
@@ -124,13 +125,13 @@ function render(){
     const old=seq;
     seq=tc.noteTimings.filter(e=>e.type==='event'&&e.midiPitches&&e.midiPitches.length).map((e,i)=>{
       const p=e.midiPitches.reduce((a,b)=>b.pitch>a.pitch?b:a);
-      return Object.assign({midi:p.pitch,sc:p.startChar,els:[].concat(...(e.elements||[])),cents:[],wrong:false,cls:''},old[i]&&old[i].sc===p.startChar?{cents:old[i].cents,wrong:old[i].wrong,cls:old[i].cls,dev:old[i].dev,hist:old[i].hist}:{});
+      return Object.assign({midi:p.pitch,sc:p.startChar,els:[].concat(...(e.elements||[])),cents:[],wrong:false,cls:''},old[i]&&old[i].sc===p.startChar?{cents:old[i].cents,wrong:old[i].wrong,cls:old[i].cls,dev:old[i].dev,hist:old[i].hist,tries:old[i].tries}:{});
     });
     seq.forEach((s,i)=>paint(i,s.cls));
   }catch(e){visual=null;seq=[];box.textContent='这份乐谱显示不出来，请回到练琴小助手里检查。'}
   const k=field('K').split(/\s/)[0]||'C';useFlats=/^(F|Bb|Eb|Ab|Db|Dm|Gm|Cm|Fm)$/.test(k);
 }
-function paint(i,c){const s=seq[i];if(!s)return;s.cls=c;s.els.forEach(el=>{el.classList.remove('cur','ok','bad','wrong');if(c)el.classList.add(c)})}
+function paint(i,c){const s=seq[i];if(!s)return;s.cls=c;s.els.forEach(el=>{el.classList.remove('cur','ok','bad','wrong','fix');if(c)el.classList.add(c)})}
 function scrollTo(i){
   const el=seq[i]&&seq[i].els[0];if(!el)return;
   const r=el.getBoundingClientRect(),lim=innerHeight-document.querySelector('.ledge').offsetHeight-20;
@@ -141,7 +142,7 @@ function setup(){
   seq=[];render();reset();fillRecent();
 }
 function reset(){
-  seq.forEach((s,i)=>{s.cents=[];s.wrong=false;s.dev=undefined;s.hist=[];paint(i,'')});
+  seq.forEach((s,i)=>{s.cents=[];s.wrong=false;s.dev=undefined;s.hist=[];s.tries=0;paint(i,'')});att=null;
   idx=0;sounded=false;done=false;active=null;
   if(seq.length){paint(0,'cur');showTarget()}
   if(running)setStatus('从头开始，拉第一个音吧');
@@ -202,85 +203,71 @@ function yin(b,sr){
   return sr/(tau+(Math.abs(sh)<1?sh:0));
 }
 
-/* ---------- following ----------
-   Rules (beginner-friendly):
-   - a pitch within ±70 cents of a written note counts as that note (red if beyond the tolerance chosen below);
-     a full semitone away (e.g. high 2 instead of low 2) counts as a wrong note.
-   - after a pause (bow lifted ≥ 0.7 s) the child may be redoing: replaying the current note re-tries it,
-     replaying one of the last 6 notes jumps back there. The last attempt decides the colour.
-   - a note that matches nothing only counts as wrong once it is held ~150 ms (not a slide between notes). */
-const PAUSE=700,TOL=0.7,BACK=6;
+/* ---------- following: "play it in tune before moving on" ----------
+   Each bow stroke on one pitch is an attempt at the current note.
+   - in tune (within the chosen tolerance) → the note turns green (purple if it took several tries) and the score moves on;
+   - out of tune (within ±70 cents) → red, the score waits; wrong pitch → orange, the score waits;
+   - the child keeps re-playing (or sliding the finger) until it is in tune.
+   Attempts shorter than ~130 ms are ignored (slides, bow noise). */
+const TOL=0.7,MINF=8,EARLY=18;
+let att=null,dispM=null,far=0;
 function median(a){if(!a.length)return null;const s=[...a].sort((x,y)=>x-y);return s[s.length>>1]}
 function near(i,m){const s=seq[i];return !!s&&Math.abs(m-s.midi)<=TOL}
-function judge(i){const s=seq[i];if(!s)return null;if(s.wrong)return 'wrong';const c=median(s.cents.slice(Math.min(2,Math.max(0,s.cents.length-1))));s.dev=c;return c!=null&&Math.abs(c)>thr?'bad':'ok'}
-function finalize(i){const s=seq[i];if(!s)return;const c=judge(i);(s.hist=s.hist||[]).push({c,dev:s.dev});paint(i,c)}
 function fresh(i){const s=seq[i];s.cents=[];s.wrong=false;s.dev=undefined}
-function advanceTo(j){idx=j;sounded=true;paint(idx,'cur');scrollTo(idx);showTarget();setStatus('第 '+(idx+1)+' / '+seq.length+' 个音')}
-let pendWrong=false,dispM=null,gapMs=0,lastVoiced=0;
-function retry(){ /* same note again after a pause */
-  finalize(idx);fresh(idx);paint(idx,'cur');setStatus('重拉第 '+(idx+1)+' 个音');
+function goTo(j){idx=j;sounded=false;paint(idx,seq[idx].cls||'cur');if(!seq[idx].cls)paint(idx,'cur');scrollTo(idx);showTarget()}
+function startAttempt(m,cont){att={i:idx,cents:[],off:[],frames:0,cont,prev:idx>0?seq[idx-1].midi:null,ignore:false};}
+function feed(m){
+  if(!att||att.ignore||done)return;
+  att.frames++;
+  if(near(att.i,m))att.cents.push((m-seq[att.i].midi)*100);else att.off.push(m);
+  /* a continuation of the note just passed (still holding it) is not an attempt at the next one */
+  if(att.cont&&att.prev!=null&&Math.abs(m-att.prev)<=TOL&&!near(att.i,m)){att.ignore=true;return}
+  if(att.frames>=MINF&&!sounded){sounded=true;paint(att.i,'cur')}
+  if(att.cents.length>=EARLY){const c=median(att.cents.slice(-EARLY));if(Math.abs(c)<=thr){pass(c);att={ignore:true}}}
 }
-function goBack(j){
-  if(sounded)finalize(idx);else if(seq[idx].cls==='cur')paint(idx,seq[idx].wrong?'wrong':'');
-  fresh(j);advanceTo(j);setStatus('退回到第 '+(j+1)+' 个音重新跟');
+function closeAttempt(){
+  const a=att;att=null;
+  if(!a||a.ignore||done||a.frames<MINF||a.i!==idx)return;
+  if(a.cents.length>=a.frames*0.6){const c=median(a.cents.slice(Math.min(3,a.cents.length-1)));if(Math.abs(c)<=thr)pass(c);else fail('bad',c)}
+  else fail('wrong',median(a.off));
 }
-function onOnset(m){
-  pendWrong=false;
-  if(done||idx>=seq.length)return;
-  const pause=gapMs>=PAUSE,cur=seq[idx],n1=seq[idx+1];
-  if(!sounded){
-    if(near(idx,m)){if(cur.wrong){(cur.hist=cur.hist||[]).push({c:'wrong'});fresh(idx)}advanceTo(idx);return}
-    if(!pause&&near(idx+1,m)&&n1.midi!==cur.midi){cur.wrong=true;finalize(idx);advanceTo(idx+1);return}
-    if(pause)for(let k=1;k<=BACK&&idx-k>=0;k++)if(near(idx-k,m)){goBack(idx-k);return}
-    pendWrong=true;return;
-  }
-  if(near(idx,m)&&pause){
-    /* same pitch after a pause: a redo if the current note went wrong, or if the next note is a different pitch */
-    const bad=judge(idx)!=='ok';
-    if(bad||!n1||!near(idx+1,m)){retry();return}
-  }
-  if(near(idx+1,m)){finalize(idx);advanceTo(idx+1);return}
-  if(near(idx,m))return;
-  if(!pause&&near(idx+2,m)){finalize(idx);seq[idx+1].wrong=true;finalize(idx+1);advanceTo(idx+2);return}
-  if(pause)for(let k=1;k<=BACK&&idx-k>=0;k++)if(near(idx-k,m)){goBack(idx-k);return}
-  pendWrong=true;
+function pass(c){
+  const s=seq[idx];s.tries=(s.tries||0)+1;s.dev=c;(s.hist=s.hist||[]).push({c:'ok',dev:c});
+  paint(idx,s.tries>1?'fix':'ok');
+  if(idx>=seq.length-1){finish();return}
+  idx++;sounded=false;paint(idx,'cur');scrollTo(idx);showTarget();
+  setStatus((s.tries>1?'拉准了！（第 '+s.tries+' 次）':'准！')+'下一个：'+nm(seq[idx].midi)+'（'+where(seq[idx].midi)+'）');
 }
-function commitWrong(){
-  pendWrong=false;if(done||idx>=seq.length)return;
-  if(sounded){
-    finalize(idx);
-    if(!seq[idx+1]){finish();return}
-    idx++;sounded=false;fresh(idx);
-  }
-  seq[idx].wrong=true;paint(idx,'wrong');scrollTo(idx);showTarget();
-  setStatus('这个音应该拉 '+nm(seq[idx].midi)+'（'+where(seq[idx].midi)+'）');
+function fail(kind,v){
+  const s=seq[idx];s.tries=(s.tries||0)+1;s.dev=kind==='bad'?v:undefined;(s.hist=s.hist||[]).push({c:kind,dev:v});
+  paint(idx,kind);sounded=false;showTarget();
+  setStatus(kind==='bad'?(v>0?'偏高 ':'偏低 ')+Math.round(Math.abs(v))+' 音分，'+(v>0?'手指往琴头方向挪一点':'手指往琴码方向挪一点')+'，再拉一次 '+nm(s.midi):
+    '拉成了 '+(v!=null?nm(v):'别的音')+'，应该是 '+nm(s.midi)+'（'+where(s.midi)+'），再拉一次');
 }
 function finish(){
-  if(done)return;finalize(idx);done=true;
-  const c={ok:0,bad:0,wrong:0};let fixed=0;
-  seq.forEach(s=>{if(c[s.cls]!=null)c[s.cls]++;if(s.cls==='ok'&&s.hist&&s.hist.some(h=>h.c!=='ok'))fixed++});
-  setStatus('拉完了！'+seq.length+' 个音：准 '+c.ok+(fixed?'（其中 '+fixed+' 个是重拉后改对的）':'')+'，跑调 '+c.bad+'（红），拉错/漏拉 '+c.wrong+'（橙）。点有颜色的音看详情。');
+  if(done)return;done=true;
+  let one=0,fixN=0;const hard=[];
+  seq.forEach((s,i)=>{if(s.cls==='ok')one++;if(s.cls==='fix'){fixN++;hard.push([s.tries,i])}});
+  hard.sort((x,y)=>y[0]-x[0]);
+  setStatus('拉完了！'+seq.length+' 个音：一次就准 '+one+' 个，重拉后才准 '+fixN+' 个（紫色）。'+(hard.length?'最难的：'+hard.slice(0,3).map(([t,i])=>'第 '+(i+1)+' 个音 '+nm(seq[i].midi)+'（拉了 '+t+' 次）').join('，')+'。':'')+'点紫色的音看详情。');
   stopMic(true);
 }
 function histText(s){
-  const h=(s.hist||[]).filter(x=>x.c);if(h.length<2)return '';
-  return '拉了 '+h.length+' 次：'+h.map((x,i)=>'第'+(i+1)+'次'+(x.c==='ok'?'准':x.c==='bad'?(x.dev>0?'偏高':'偏低')+Math.round(Math.abs(x.dev)):'拉错')).join('，')+'。';
+  const h=s.hist||[];if(!h.length)return '';
+  return '拉了 '+h.length+' 次：'+h.map((x,i)=>(x.c==='ok'?'准':x.c==='bad'?(x.dev>0?'偏高':'偏低')+Math.round(Math.abs(x.dev)):'拉错')).join(' → ')+'。';
 }
 function onTap(el){
   if(!el||el.el_type!=='note')return;
   const js=seq.map((s,i)=>s.sc===el.startChar?i:-1).filter(i=>i>=0);if(!js.length)return;
   const j=js.find(i=>i>=idx)??js[0],s=seq[j];
   if(done||!running){
-    const h=histText(s);
-    if(s.cls==='bad')setStatus(h+'跑调：'+(s.dev>0?'偏高 ':'偏低 ')+Math.round(Math.abs(s.dev))+' 音分。应该是 '+nm(s.midi)+'，'+where(s.midi)+'。');
-    else if(s.cls==='wrong')setStatus(h+'这个音拉错或漏拉了，应该是 '+nm(s.midi)+'，'+where(s.midi)+'。');
-    else if(s.cls==='ok')setStatus(h+'这个音准（'+(s.dev==null?'':(s.dev>0?'+':'')+Math.round(s.dev)+' 音分，')+where(s.midi)+'）。');
-    else setStatus(nm(s.midi)+'：'+where(s.midi));
+    setStatus((histText(s)||'')+'这个音是 '+nm(s.midi)+'，'+where(s.midi)+'。');
     if(done)return;
   }
+  att=null;
   if(seq[idx]&&seq[idx].cls==='cur')paint(idx,'');
-  idx=j;sounded=false;fresh(j);paint(j,'cur');showTarget();
-  setStatus(running?'从这个音接着跟：'+nm(s.midi)+'（'+where(s.midi)+'）':'点“开始练习”，就从这个音开始跟');
+  idx=j;sounded=false;paint(j,'cur');scrollTo(j);showTarget();
+  setStatus(running?'从这个音开始：'+nm(s.midi)+'（'+where(s.midi)+'）':'点“开始练习”，就从这个音开始');
 }
 
 /* ---------- audio loop ---------- */
@@ -293,25 +280,28 @@ function tick(){
   if(amb.length){gate=Math.max(0.006,(median(amb)||0)*3.5);amb=[];setStatus('开始拉吧，第一个音是 '+(seq[idx]?nm(seq[idx].midi)+'（'+where(seq[idx].midi)+'）':''))}
   let m=null;
   if(r>gate){const f=yin(buf,ac.sampleRate);if(f){m=69+12*Math.log2(f/440);if(m<53||m>100)m=null}}
-  const tgt=seq[idx]?seq[idx].midi:null,nxt=seq[idx+1]?seq[idx+1].midi:null;
+  const tgt=seq[idx]?seq[idx].midi:null;
   if(m!=null){
-    for(const t of [tgt,nxt]){if(t!=null){const dd=Math.round(m)-t;if(dd===12||dd===-12){m-=dd;break}}}
-    if(unv>=5)gapMs=now-lastVoiced;
-    lastVoiced=now;unv=0;const semi=Math.round(m);
-    if(semi===lastSemi)stable++;else{stable=1;lastSemi=semi}
-    if(active!==null){envPeak=Math.max(envPeak*0.996,r);if(r<envPeak*0.45){dipped=true;dipMin=Math.min(dipMin,r)}}
-    if(stable>=3){
-      if(active===null||semi!==active){active=semi;envPeak=r;dipped=false;dipMin=1;onOnset(m);gapMs=0}
-      else if(dipped&&r>dipMin*2.2){envPeak=r;dipped=false;dipMin=1;onOnset(m);gapMs=0}
-      if(pendWrong&&stable>=9)commitWrong();
-      const s=seq[idx];if(s&&sounded&&Math.abs(m-s.midi)<=TOL)s.cents.push((m-s.midi)*100);
+    if(tgt!=null){const dd=Math.round(m)-tgt;if(dd===12||dd===-12)m-=dd}
+    const wasSilent=unv>=5;unv=0;
+    if(active===null){
+      stable++;
+      if(stable>=3){active=m;envPeak=r;dipped=false;dipMin=1;startAttempt(m,false);feed(m)}
+    }else if(Math.abs(m-active)>0.75){
+      /* a new pitch only counts after 3 steady frames, so wobbling around one note stays one attempt */
+      if(++far>=3){closeAttempt();active=m;far=0;envPeak=r;dipped=false;dipMin=1;startAttempt(m,true);feed(m)}
+    }else{
+      far=0;active=active*0.85+m*0.15;
+      envPeak=Math.max(envPeak*0.996,r);if(r<envPeak*0.45){dipped=true;dipMin=Math.min(dipMin,r)}
+      if(dipped&&r>dipMin*2.2){closeAttempt();envPeak=r;dipped=false;dipMin=1;startAttempt(m,false)}
+      feed(m);
     }
     dispM=dispM==null||Math.abs(m-dispM)>0.5?m:dispM*0.7+m*0.3;
     showLive(dispM,seq[idx]?seq[idx].midi:null);
   }else{
     unv++;
-    if(unv===5){active=null;stable=0;lastSemi=null;pendWrong=false;dispM=null;showLive(null)}
-    if(sounded&&idx===seq.length-1&&unv>36)finish();
+    if(unv===1)stable=0;
+    if(unv===5){closeAttempt();active=null;stable=0;far=0;dispM=null;showLive(null)}
   }
 }
 async function startMic(){
@@ -340,8 +330,7 @@ function stopMic(keep){
 $('go').onclick=()=>{running?stopMic():startMic()};
 $('reset').onclick=()=>{reset();if(!running)setStatus('已回到开头。点“开始练习”。');$('go').textContent=running?'暂停':'开始练习';scrollTo(0)};
 function paintThr(){[...$('thr').children].forEach(b=>b.setAttribute('aria-pressed',+b.dataset.t===thr));paintZone()}
-$('thr').onclick=e=>{const b=e.target.closest('button');if(!b)return;thr=+b.dataset.t;try{localStorage.setItem('vp-thr',thr)}catch(_){};paintThr();
-  seq.forEach((s,i)=>{if(s.cls==='ok'||s.cls==='bad')paint(i,s.dev!=null&&Math.abs(s.dev)>thr?'bad':'ok')})};
+$('thr').onclick=e=>{const b=e.target.closest('button');if(!b)return;thr=+b.dataset.t;try{localStorage.setItem('vp-thr',thr)}catch(_){};paintThr();};
 try{const t=+localStorage.getItem('vp-thr');if(t)thr=t}catch(e){}
 paintThr();
 
